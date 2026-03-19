@@ -1,0 +1,32 @@
+# macOS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Xcode user state
+DerivedData/
+build/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.xcworkspace/xcuserdata/
+xcuserdata/
+
+# Generated app and module artifacts
+*.app/
+*.swiftmodule/
+
+# SwiftPM
+.build/
+.swiftpm/
+
+# Environment files
+.env
+.env.*
+!.env.example

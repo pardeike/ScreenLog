@@ -1,0 +1,25 @@
+name: ScreenLog
+options:
+  createIntermediateGroups: true
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: com.ap.ScreenLog
+    SWIFT_VERSION: 6.0
+    MACOSX_DEPLOYMENT_TARGET: 15.0
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_LSUIElement: YES
+    INFOPLIST_KEY_NSMicrophoneUsageDescription: ScreenLog can optionally include microphone audio in your recordings.
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    OTHER_SWIFT_FLAGS: $(inherited) -strict-concurrency=complete -warnings-as-errors -enable-actor-data-race-checks
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGN_IDENTITY: ""
+    CONFIGURATION_BUILD_DIR: $(PROJECT_DIR)
+targets:
+  ScreenLog:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
