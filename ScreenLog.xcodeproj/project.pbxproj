@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		009D7B2932063BAEA311CA7B /* ScreenRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ECE25E63AF3860E89543DFC /* ScreenRecorder.swift */; };
+		01FB2C6A133C42BD072D780D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8591D4BA3A3D92DDE2665205 /* Assets.xcassets */; };
 		2137EF1D47D552C6C8300E5B /* AreaSelectionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC63F79FEBBA2A7E3166BCC /* AreaSelectionService.swift */; };
 		2190F3FAB229A6099F36DD76 /* ShortcutRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 241D66318B2A84DE5DD4DAFB /* ShortcutRecorder.swift */; };
 		3CDFE7BCB3E242842F8B8F1E /* ScreenLogApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5136AE7D13ED16D86A3EE50F /* ScreenLogApp.swift */; };
@@ -38,6 +39,7 @@
 		7BDB8C3CD2B569549AE2D889 /* HotKeyCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyCenter.swift; sourceTree = "<group>"; };
 		7C12B311C1497CC9930C3794 /* DisplayLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayLocator.swift; sourceTree = "<group>"; };
 		7ECE25E63AF3860E89543DFC /* ScreenRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenRecorder.swift; sourceTree = "<group>"; };
+		8591D4BA3A3D92DDE2665205 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		893E1F4E80E72875E1D48337 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		94484BEC93CC1AD6F1581AA4 /* WindowScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowScanner.swift; sourceTree = "<group>"; };
 		B2B904F9CBB2E1910E79BCD1 /* SettingsWindowCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowCoordinator.swift; sourceTree = "<group>"; };
@@ -94,6 +96,7 @@
 		84D5E1F93116D2D9CCA68E98 /* ScreenLog */ = {
 			isa = PBXGroup;
 			children = (
+				8591D4BA3A3D92DDE2665205 /* Assets.xcassets */,
 				29FAAA87634D31D1807F9F7F /* App */,
 				BAC8C0238AF3BE22317547C3 /* Model */,
 				93BE11D49E618985117025BB /* Services */,
@@ -144,6 +147,7 @@
 			buildConfigurationList = 72E007D87D4D65A44B9C53C5 /* Build configuration list for PBXNativeTarget "ScreenLog" */;
 			buildPhases = (
 				D6E64A5B6F663E3E5DA89B6C /* Sources */,
+				513FFF31EB31E46E4411AD15 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -183,6 +187,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		513FFF31EB31E46E4411AD15 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				01FB2C6A133C42BD072D780D /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		D6E64A5B6F663E3E5DA89B6C /* Sources */ = {
