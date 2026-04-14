@@ -5,19 +5,6 @@ struct MenuBarMenuView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(model.isRecording ? "Recording" : model.recorderStateDescription)
-                .font(.headline)
-
-            Text(model.captureTargetSummary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if let automationMatchDescription, model.preferences.automation.isEnabled {
-                Text("Automation: \(automationMatchDescription)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             if let lastErrorMessage {
                 Text(lastErrorMessage)
                     .font(.caption)
@@ -25,11 +12,11 @@ struct MenuBarMenuView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Divider()
-
-            Button(model.isRecording ? "Stop Recording" : "Start Recording") {
+            Button(model.canStopRecording ? "Stop Recording" : "Start Recording") {
                 model.beginToggleRecording()
             }
+
+            Divider()
 
             if model.captureTargetMode == .region {
                 Button("Select Rectangle...") {
@@ -43,11 +30,7 @@ struct MenuBarMenuView: View {
                 }
             }
 
-            Button("Refresh Windows") {
-                model.beginRefreshShareableContent()
-            }
-
-            Button("Open Settings...") {
+            Button("Settings...") {
                 model.showSettingsWindow()
             }
 
@@ -70,9 +53,4 @@ struct MenuBarMenuView: View {
     private var lastErrorMessage: String? {
         model.lastErrorMessage
     }
-
-    private var automationMatchDescription: String? {
-        model.automationMatchDescription
-    }
 }
-

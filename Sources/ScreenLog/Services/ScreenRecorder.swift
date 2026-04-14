@@ -59,7 +59,7 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
         case idle
         case starting(String)
         case recording(URL, String)
-        case stopping
+        case finalizing(String)
     }
 
     @MainActor var onStateChange: ((State) -> Void)?
@@ -76,6 +76,8 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
     @MainActor private var recordingOutput: SCRecordingOutput?
     @MainActor private var currentOutputURL: URL?
     @MainActor private var finalizingOutputURL: URL?
+    @MainActor private var currentCaptureLabel: String?
+    @MainActor private var recordingFinishedTimeoutTask: Task<Void, Never>?
 
     @MainActor
     func startRecording(with preferences: RecordingPreferences, matchedWindow: WindowMatch? = nil) async throws -> URL {
@@ -96,6 +98,7 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
             preferences: preferences,
             matchedWindow: matchedWindow
         )
+        state = .starting(resolvedCapture.label)
 
         let outputURL = try Self.makeOutputURL(directoryPath: preferences.outputDirectory)
         let stream = SCStream(
@@ -121,14 +124,13 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
         self.recordingOutput = recordingOutput
         self.currentOutputURL = outputURL
         self.finalizingOutputURL = outputURL
+        self.currentCaptureLabel = resolvedCapture.label
 
         do {
             try await stream.startCapture()
-            state = .recording(outputURL, resolvedCapture.label)
             return outputURL
         } catch {
-            clearSession()
-            state = .idle
+            resetSession()
             throw error
         }
     }
@@ -139,44 +141,51 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
             return
         }
 
-        state = .stopping
+        state = .finalizing(currentCaptureLabel ?? "recording")
 
         do {
             try await stream.stopCapture()
         } catch {
-            clearSession()
-            state = .idle
+            resetSession()
             throw error
         }
-
-        clearSession()
-        state = .idle
+        startRecordingFinishedTimeoutIfNeeded()
     }
 
-    nonisolated func recordingOutputDidStartRecording(_ recordingOutput: SCRecordingOutput) {}
+    nonisolated func recordingOutputDidStartRecording(_ recordingOutput: SCRecordingOutput) {
+        Task { @MainActor in
+            guard case .starting = state,
+                  let outputURL = currentOutputURL,
+                  let label = currentCaptureLabel else {
+                return
+            }
+
+            state = .recording(outputURL, label)
+        }
+    }
 
     nonisolated func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
         Task { @MainActor in
-            if let outputURL = finalizingOutputURL {
+            let outputURL = finalizingOutputURL
+            resetSession()
+
+            if let outputURL {
                 onRecordingFinished?(outputURL)
             }
-            finalizingOutputURL = nil
         }
     }
 
     nonisolated func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: Error) {
         Task { @MainActor in
             onFailure?(RecorderFailure(source: .recordingOutput, error: error))
-            clearSession()
-            state = .idle
+            resetSession()
         }
     }
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         Task { @MainActor in
             onFailure?(RecorderFailure(source: .streamStop, error: error))
-            clearSession()
-            state = .idle
+            resetSession()
         }
     }
 
@@ -185,6 +194,37 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
         stream = nil
         recordingOutput = nil
         currentOutputURL = nil
+    }
+
+    @MainActor
+    private func resetSession() {
+        recordingFinishedTimeoutTask?.cancel()
+        recordingFinishedTimeoutTask = nil
+        clearSession()
+        finalizingOutputURL = nil
+        currentCaptureLabel = nil
+        state = .idle
+    }
+
+    @MainActor
+    private func startRecordingFinishedTimeoutIfNeeded() {
+        recordingFinishedTimeoutTask?.cancel()
+
+        guard case .finalizing = state, finalizingOutputURL != nil else {
+            recordingFinishedTimeoutTask = nil
+            return
+        }
+
+        recordingFinishedTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self,
+                  case .finalizing = self.state,
+                  self.finalizingOutputURL != nil else {
+                return
+            }
+
+            self.resetSession()
+        }
     }
 
     @MainActor
@@ -225,8 +265,13 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
         }
         let scaleFactor = DisplayLocator.scaleFactor(for: displayID)
         let configuration = baseConfiguration(preferences: preferences)
-        configuration.width = size_t(screen.frame.width * scaleFactor)
-        configuration.height = size_t(screen.frame.height * scaleFactor)
+        let outputPixelSize = outputPixelSize(
+            for: screen.frame.size,
+            scaleFactor: scaleFactor,
+            preferences: preferences
+        )
+        configuration.width = size_t(outputPixelSize.width)
+        configuration.height = size_t(outputPixelSize.height)
 
         let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
 
@@ -247,10 +292,15 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
             throw ScreenRecorderError.targetUnavailable(target.applicationName ?? target.windowTitle ?? "window")
         }
 
-        let scaleFactor = DisplayLocator.scaleFactor(for: DisplayLocator.mainDisplayID())
+        let scaleFactor = DisplayLocator.scaleFactor(forGlobalRect: window.frame)
         let configuration = baseConfiguration(preferences: preferences)
-        configuration.width = size_t(window.frame.width * scaleFactor)
-        configuration.height = size_t(window.frame.height * scaleFactor)
+        let outputPixelSize = outputPixelSize(
+            for: window.frame.size,
+            scaleFactor: scaleFactor,
+            preferences: preferences
+        )
+        configuration.width = size_t(outputPixelSize.width)
+        configuration.height = size_t(outputPixelSize.height)
         configuration.scalesToFit = false
         configuration.ignoreShadowsSingleWindow = true
 
@@ -286,8 +336,13 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
 
         let configuration = baseConfiguration(preferences: preferences)
         let scaleFactor = DisplayLocator.scaleFactor(for: displayID)
-        configuration.width = size_t(screen.frame.width * scaleFactor)
-        configuration.height = size_t(screen.frame.height * scaleFactor)
+        let outputPixelSize = outputPixelSize(
+            for: screen.frame.size,
+            scaleFactor: scaleFactor,
+            preferences: preferences
+        )
+        configuration.width = size_t(outputPixelSize.width)
+        configuration.height = size_t(outputPixelSize.height)
 
         let filter = SCContentFilter(
             display: try display(in: content, displayID: displayID),
@@ -313,12 +368,19 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
             throw ScreenRecorderError.invalidRegion
         }
 
-        let rect = target.rect.cgRect
-        let configuration = baseConfiguration(preferences: preferences)
         let scaleFactor = DisplayLocator.scaleFactor(for: displayID)
-        configuration.width = size_t(rect.width * scaleFactor)
-        configuration.height = size_t(rect.height * scaleFactor)
-        configuration.sourceRect = rect
+        let editorRect = DisplayLocator.pixelAlignedRect(target.rect.cgRect, scaleFactor: scaleFactor)
+        let captureRect = DisplayLocator.captureSourceRect(for: editorRect, displayID: displayID)
+        let configuration = baseConfiguration(preferences: preferences)
+        let outputPixelSize = outputPixelSize(
+            for: editorRect.size,
+            scaleFactor: scaleFactor,
+            preferences: preferences
+        )
+        let sourcePixelRect = DisplayLocator.sourcePixelRect(for: captureRect, scaleFactor: scaleFactor)
+        configuration.width = size_t(outputPixelSize.width)
+        configuration.height = size_t(outputPixelSize.height)
+        configuration.sourceRect = captureRect
 
         let filter = SCContentFilter(
             display: try display(in: content, displayID: displayID),
@@ -326,7 +388,12 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
             exceptingWindows: []
         )
 
-        let label = "\(Int(rect.width))x\(Int(rect.height)) on \(DisplayLocator.name(for: displayID))"
+        let label: String
+        if outputPixelSize == sourcePixelRect.size {
+            label = "\(sourcePixelRect.size.formatted) px on \(DisplayLocator.name(for: displayID))"
+        } else {
+            label = "\(outputPixelSize.formatted) px video from \(sourcePixelRect.size.formatted) px on \(DisplayLocator.name(for: displayID))"
+        }
         return ResolvedCapture(contentFilter: filter, configuration: configuration, label: label)
     }
 
@@ -382,6 +449,19 @@ final class ScreenRecorder: NSObject, @unchecked Sendable, SCRecordingOutputDele
         configuration.excludesCurrentProcessAudio = true
         configuration.queueDepth = 8
         return configuration
+    }
+
+    private func outputPixelSize(
+        for logicalSize: CGSize,
+        scaleFactor: CGFloat,
+        preferences: RecordingPreferences
+    ) -> PixelSize {
+        DisplayLocator.outputPixelSize(
+            for: logicalSize,
+            scaleFactor: scaleFactor,
+            resolutionMode: preferences.captureResolutionMode,
+            customScale: preferences.customCaptureScale
+        )
     }
 
     private static func ensureScreenRecordingAccess() throws {

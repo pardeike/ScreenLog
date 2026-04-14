@@ -36,6 +36,7 @@ final class AppModel {
     var lastRecordingURL: URL?
     var lastErrorMessage: String?
     var automationMatchDescription: String?
+    private var recorderLifecycleState: ScreenRecorder.State = .idle
 
     private let recorder = ScreenRecorder()
     private let hotKeyCenter = HotKeyCenter()
@@ -55,6 +56,24 @@ final class AppModel {
 
     var hasScreenRecordingPermission: Bool {
         CGPreflightScreenCaptureAccess()
+    }
+
+    var isMenuBarExtraVisible: Bool {
+        switch recorderLifecycleState {
+        case .recording, .finalizing:
+            false
+        case .idle, .starting:
+            true
+        }
+    }
+
+    var canStopRecording: Bool {
+        switch recorderLifecycleState {
+        case .starting, .recording, .finalizing:
+            true
+        case .idle:
+            false
+        }
     }
 
     var captureTargetMode: CaptureTargetMode {
@@ -120,7 +139,31 @@ final class AppModel {
         }
 
         let rect = target.rect.cgRect
-        return "\(Int(rect.width))x\(Int(rect.height)) on \(DisplayLocator.name(for: target.displayID))"
+        let sourcePixels = DisplayLocator.captureSourcePixelRect(for: rect, displayID: target.displayID)
+        let outputPixels = DisplayLocator.outputPixelSize(
+            for: rect.size,
+            displayID: target.displayID,
+            resolutionMode: preferences.captureResolutionMode,
+            customScale: preferences.customCaptureScale
+        )
+
+        if outputPixels == sourcePixels.size {
+            return "\(sourcePixels.size.formatted) px on \(DisplayLocator.name(for: target.displayID))"
+        }
+
+        return "\(sourcePixels.size.formatted) px source -> \(outputPixels.formatted) px video on \(DisplayLocator.name(for: target.displayID))"
+    }
+
+    var captureResolutionSummary: String {
+        switch preferences.captureResolutionMode {
+        case .exactPixels:
+            return "Video size matches the exact captured screen pixels."
+        case .screenResolution:
+            return "Video size matches the current macOS-scaled screen resolution."
+        case .customScale:
+            let scalePercent = Int((preferences.customCaptureScale * 100).rounded())
+            return "Video size uses the captured screen pixels scaled to \(scalePercent)%."
+        }
     }
 
     var captureTargetSummary: String {
@@ -142,7 +185,8 @@ final class AppModel {
             }
 
             let rect = target.rect.cgRect
-            return "\(Int(rect.width))x\(Int(rect.height)) on \(DisplayLocator.name(for: target.displayID))"
+            let sourcePixels = DisplayLocator.captureSourcePixelRect(for: rect, displayID: target.displayID)
+            return "Rectangle \(sourcePixels.size.formatted) px on \(DisplayLocator.name(for: target.displayID))"
         }
     }
 
@@ -349,6 +393,8 @@ final class AppModel {
     }
 
     private func handleRecorderStateChange(_ state: ScreenRecorder.State) {
+        recorderLifecycleState = state
+
         switch state {
         case .idle:
             isRecording = false
@@ -366,9 +412,10 @@ final class AppModel {
             isRecording = true
             isRecorderBusy = false
             recorderStateDescription = "Recording \(label)"
-        case .stopping:
+        case .finalizing(let label):
+            isRecording = false
             isRecorderBusy = true
-            recorderStateDescription = "Stopping..."
+            recorderStateDescription = "Finalizing \(label)..."
         }
     }
 
@@ -590,9 +637,7 @@ final class AppModel {
                     lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
                 }
 
-            shareableContentMessage = availableWindows.isEmpty
-                ? "No shareable windows are currently visible."
-                : "Refreshed \(availableWindows.count) windows."
+            shareableContentMessage = ""
         } catch {
             availableWindows = []
             availableApplications = []
@@ -602,11 +647,31 @@ final class AppModel {
 
     private func selectRectangle() async {
         let displayID = regionTargetDisplaySelectionID
-        guard let target = await areaSelectionService.selectArea(on: displayID) else {
+        let initialRect: CGRect?
+        if case .region(let currentTarget) = preferences.target,
+           currentTarget.displayID == displayID,
+           !currentTarget.rect.isEmpty {
+            initialRect = currentTarget.rect.cgRect
+        } else {
+            initialRect = nil
+        }
+
+        guard let selectionResult = await areaSelectionService.selectArea(
+            on: displayID,
+            initialRect: initialRect,
+            initialAspectRatioPreset: preferences.regionAspectRatioPreset
+        ) else {
             return
         }
 
-        preferences.target = .region(target)
+        var updatedPreferences = preferences
+        updatedPreferences.regionAspectRatioPreset = selectionResult.aspectRatioPreset
+
+        if let target = selectionResult.target {
+            updatedPreferences.target = .region(target)
+        }
+
+        preferences = updatedPreferences
     }
 
     private func preferredDisplayID() -> UInt32 {
@@ -625,6 +690,10 @@ final class AppModel {
     private static func normalized(_ preferences: RecordingPreferences) -> RecordingPreferences {
         var preferences = preferences
         preferences.maxFramesPerSecond = min(max(preferences.maxFramesPerSecond, 15), 60)
+        if !preferences.customCaptureScale.isFinite {
+            preferences.customCaptureScale = 1.0
+        }
+        preferences.customCaptureScale = min(max(preferences.customCaptureScale, 0.1), 4.0)
 
         switch preferences.target {
         case .display(var target):
